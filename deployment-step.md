@@ -82,6 +82,13 @@ SMTP_USER=your_dev_user
 SMTP_PASSWORD=your_dev_pass
 
 FRONTEND_URL=http://localhost:4200
+ADMIN_EMAIL=admin@gmail.com
+
+# Dev-only seeding
+SEED_DEFAULT_ADMIN=true
+SEED_ADMIN_EMAIL=admin@gmail.com
+SEED_ADMIN_PASSWORD=123123123
+SEED_DEMO_DATA=false
 ```
 
 ### 3.2 Running Locally
@@ -132,7 +139,17 @@ SMTP_USER=your_stage_mailtrap_user
 SMTP_PASSWORD=your_stage_mailtrap_password
 
 FRONTEND_URL=http://161.97.184.191
+ADMIN_EMAIL=admin@taxiterminalen.dk
+
+# Seeding — keep false after first bootstrap
+SEED_DEFAULT_ADMIN=false
+SEED_ADMIN_EMAIL=admin@taxiterminalen.dk
+SEED_ADMIN_PASSWORD=
+SEED_DEMO_DATA=false
 ```
+
+> One-time staging admin bootstrap (optional): set `SEED_DEFAULT_ADMIN=true` and a strong `SEED_ADMIN_PASSWORD` (≥8 chars), recreate the backend container once, then set `SEED_DEFAULT_ADMIN=false` again. Never leave seed flags enabled.
+
 Set permissions:
 ```bash
 chmod 600 /opt/taxiterminalen/stage/.env
@@ -175,8 +192,11 @@ services:
     env_file: .env
     environment:
       PORT: 3500
+      NODE_ENV: staging
       DB_HOST: postgres
       DB_PORT: 5432
+      SEED_DEFAULT_ADMIN: ${SEED_DEFAULT_ADMIN:-false}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
     volumes:
       - ./uploads:/app/uploads
     depends_on:
@@ -349,6 +369,13 @@ SMTP_USER=noreply@taxiterminalen.dk
 SMTP_PASSWORD=REPLACE_WITH_PRODUCTION_SMTP_PASSWORD
 
 FRONTEND_URL=https://taxiterminalen.dk
+ADMIN_EMAIL=admin@taxiterminalen.dk
+
+# NEVER enable seeding in production
+SEED_DEFAULT_ADMIN=false
+SEED_ADMIN_EMAIL=
+SEED_ADMIN_PASSWORD=
+SEED_DEMO_DATA=false
 ```
 Set permissions:
 ```bash
@@ -397,8 +424,11 @@ services:
     env_file: .env
     environment:
       PORT: 3500
+      NODE_ENV: production
       DB_HOST: postgres
       DB_PORT: 5432
+      SEED_DEFAULT_ADMIN: "false"
+      SEED_DEMO_DATA: "false"
     volumes:
       - ./uploads:/app/uploads
     depends_on:
@@ -597,5 +627,6 @@ chmod +x /opt/taxiterminalen/prod/backups/backup.sh
 | **Check Status** | `docker compose ps` | `docker compose ps` |
 | **View Logs** | `docker compose logs -f --tail=100` | `docker compose logs -f --tail=100` |
 | **Restart Backend** | `docker compose restart backend` | `docker compose restart backend` |
+| **Health Check** | `docker exec stage-taxiterminalen-backend wget -qO- http://localhost:3500/api/health` | `docker exec prod-taxiterminalen-backend wget -qO- http://localhost:3500/api/health` |
 | **Stop Environment** | `docker compose down` | `docker compose down` |
 | **Restore Database** | `gunzip -c BACKUP.sql.gz \| docker exec -i stage-taxiterminalen-db psql -U taxiterminalen_stage -d taxiterminalen_stage` | `gunzip -c BACKUP.sql.gz \| docker exec -i prod-taxiterminalen-db psql -U taxiterminalen_prod_user -d taxiterminalen_prod` |

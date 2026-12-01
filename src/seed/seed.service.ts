@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
@@ -30,9 +31,15 @@ export class SeedService implements OnModuleInit {
     @InjectRepository(SupportConversation) private conversationsRepository: Repository<SupportConversation>,
     @InjectRepository(SupportMessage) private messagesRepository: Repository<SupportMessage>,
     @InjectRepository(News) private newsRepository: Repository<News>,
+    private configService: ConfigService,
   ) { }
 
   async onModuleInit() {
+    if (this.configService.get<string>('SEED_DEMO_DATA') !== 'true') {
+      this.logger.log('SEED_DEMO_DATA is not true; skipping demo seed.');
+      return;
+    }
+
     try {
       const plans = await this.seedPlans();
       const users = await this.seedUsersAndMembers(plans);
