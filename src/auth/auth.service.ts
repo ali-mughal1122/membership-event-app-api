@@ -6,6 +6,7 @@ import {
   OnModuleInit,
   Logger,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -30,20 +31,36 @@ export class AuthService implements OnModuleInit {
     private membersService: MembersService,
     private authTokenService: AuthTokenService,
     private mailService: MailService,
+    private configService: ConfigService,
   ) {}
 
   async onModuleInit() {
-    const admin = await this.userRepository.findOne({ where: { email: 'admin@gmail.com' } });
+    if (this.configService.get<string>('SEED_DEFAULT_ADMIN') !== 'true') {
+      return;
+    }
+
+    const adminEmail =
+      this.configService.get<string>('SEED_ADMIN_EMAIL')?.trim().toLowerCase() ||
+      'admin@gmail.com';
+    const adminPassword = this.configService.get<string>('SEED_ADMIN_PASSWORD');
+    if (!adminPassword || adminPassword.length < 8) {
+      this.logger.warn(
+        'SEED_DEFAULT_ADMIN=true but SEED_ADMIN_PASSWORD is missing or too short; skipping admin seed.',
+      );
+      return;
+    }
+
+    const admin = await this.userRepository.findOne({ where: { email: adminEmail } });
     if (!admin) {
       const adminUser = this.userRepository.create({
-        email: 'admin@gmail.com',
-        password: await this.hashPassword('123123123'),
+        email: adminEmail,
+        password: await this.hashPassword(adminPassword),
         type: 'ADMIN',
         emailVerified: true,
         emailVerifiedAt: new Date(),
       });
       await this.userRepository.save(adminUser);
-      this.logger.log('Default admin user seeded into database.');
+      this.logger.log(`Default admin user seeded (${adminEmail}).`);
     } else if (!admin.emailVerified) {
       admin.emailVerified = true;
       admin.emailVerifiedAt = new Date();

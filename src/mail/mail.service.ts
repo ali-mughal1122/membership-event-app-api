@@ -21,7 +21,7 @@ export class MailService {
   ) {}
 
   // 1. Contact Us Inquiry (Sent to Admin)
-  async sendContactUsEmail(email: string, name: string, message: string) {
+  async sendContactUsEmail(email: string, name: string, message: string): Promise<boolean> {
     const adminEmail = this.adminEmail();
     const html = this.wrapTemplate({
       title: 'New Contact Inquiry',
@@ -47,7 +47,7 @@ export class MailService {
         text: `Reply to ${name}`,
         url: `mailto:${encodeURIComponent(email)}?subject=Re: Inquiry from taxiterminalen`,
       },
-      callout: `💬 You can reply directly to this sender by clicking the button above or emailing <strong>${this.escape(email)}</strong>.`,
+      callout: `You can reply directly to this sender by clicking the button above or emailing <strong>${this.escape(email)}</strong>.`,
       securityNote: 'This inquiry was sent from the public contact form on taxiterminalen.',
     });
 
@@ -59,8 +59,10 @@ export class MailService {
         html,
       });
       this.logger.log(`Contact email sent from ${email} to ${adminEmail}`);
+      return true;
     } catch (error) {
       this.logger.error('Failed to send contact email:', error);
+      return false;
     }
   }
 
