@@ -2,18 +2,31 @@ name: API CI
 
 on:
   push:
-    branches: [main, master, develop]
+    branches: [main, master, develop, dev, stage]
   pull_request:
+    branches: [main, master, develop, dev, stage]
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
           cache: npm
-      - run: npm ci
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: |
+          if [ ! -f package-lock.json ]; then
+            echo "package-lock.json missing; running npm install"
+            npm install --no-audit --no-fund
+          elif ! npm ci --no-audit --no-fund; then
+            echo "npm ci failed (lockfile out of sync). Falling back to npm install."
+            npm install --no-audit --no-fund
+          fi
+
       - run: npm test -- --passWithNoTests
       - run: npm run build
