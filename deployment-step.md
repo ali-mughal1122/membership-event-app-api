@@ -23,7 +23,7 @@ We manage three distinct environments across our workflow:
  │ Frontend: localhost:4200     │       │ Frontend: Container (:80)    │       │ Frontend: Container (:80)    │
  │ Backend: localhost:3500/api  │       │ Backend: Container (:3500)   │       │ Backend: Container (:3500)   │
  │ Gateway: None (direct)       │       │ Gateway: Port 80 / IP access │       │ Gateway: Port 80/443 + SSL   │
- │ URL: http://localhost:4200   │       │ URL: http://161.97.184.191   │       │ URL: https://taxiterminalen.dk│
+ │ URL: http://localhost:4200   │       │ URL: http://stage.taxiterminalen.com │ │ URL: https://taxiterminalen.dk│
  │ DB: Local Postgres (5432)    │       │ DB: Isolated Volume (stage)  │       │ DB: Isolated Volume (prod)   │
  │ Schema: synchronize: true    │       │ Schema: synchronize: true    │       │ Schema: synchronize: false   │
  │ Simply.com DNS: Untouched    │       │ Simply.com DNS: Untouched    │       │ Simply.com DNS: LIVE CUTOVER │
@@ -41,8 +41,8 @@ We manage three distinct environments across our workflow:
 | **Git Branch Deployed** | `dev` | `dev` | `main` (only tested commits) |
 | **Compose File** | Optional (`docker-compose.dev.yml`) | `/opt/taxiterminalen/stage/docker-compose.yml` | `/opt/taxiterminalen/prod/docker-compose.yml` |
 | **Env File Location** | `membership-event-app-api/.env` | `/opt/taxiterminalen/stage/.env` | `/opt/taxiterminalen/prod/.env` |
-| **Frontend Public URL** | `http://localhost:4200` | `http://161.97.184.191` (or staging subdomain) | `https://taxiterminalen.dk` |
-| **Angular API Base URL** | `http://localhost:3500/api/` | `http://stage.taxiterminalen.dk/api/` (or relative `/api/`) | `https://taxiterminalen.dk/api/` |
+| **Frontend Public URL** | `http://localhost:4200` | `http://stage.taxiterminalen.com` | `https://taxiterminalen.dk` |
+| **Angular API Base URL** | `http://localhost:3500/api/` | Relative `/api/` (same-origin via nginx) | `https://taxiterminalen.dk/api/` |
 | **Angular Build Target** | `development` (`ng serve`) | `staging` (`--configuration staging`) | `production` (`--configuration production`) |
 | **NestJS Database Sync** | `DB_SYNCHRONIZE=true` | `DB_SYNCHRONIZE=true` (initial bootstrap) | **`DB_SYNCHRONIZE=false`** (strictly enforced) |
 | **PostgreSQL Container** | Local service or dev container | `stage-taxiterminalen-db` (isolated volume) | `prod-taxiterminalen-db` (isolated volume) |
@@ -82,6 +82,13 @@ SMTP_USER=your_dev_user
 SMTP_PASSWORD=your_dev_pass
 
 FRONTEND_URL=http://localhost:4200
+ADMIN_EMAIL=admin@gmail.com
+
+# Dev-only seeding
+SEED_DEFAULT_ADMIN=true
+SEED_ADMIN_EMAIL=admin@gmail.com
+SEED_ADMIN_PASSWORD=123123123
+SEED_DEMO_DATA=false
 ```
 
 ### 3.2 Running Locally
@@ -122,8 +129,8 @@ DB_PASSWORD=YOUR_STRONG_STAGE_DB_PASSWORD
 DB_DATABASE=taxiterminalen_stage
 DB_SYNCHRONIZE=true
 
-# Allowed CORS Origins (Contabo IP)
-ALLOWED_ORIGINS=http://161.97.184.191,http://stage.taxiterminalen.dk
+# Allowed CORS Origins (stage .com; keep IP/.dk during transition)
+ALLOWED_ORIGINS=http://stage.taxiterminalen.com,http://www.stage.taxiterminalen.com,http://stage.taxiterminalen.dk,http://161.97.184.191
 
 # Sandbox Mailer (Mailtrap)
 SMTP_HOST=sandbox.smtp.mailtrap.io
@@ -131,8 +138,22 @@ SMTP_PORT=587
 SMTP_USER=your_stage_mailtrap_user
 SMTP_PASSWORD=your_stage_mailtrap_password
 
-FRONTEND_URL=http://161.97.184.191
+FRONTEND_URL=http://stage.taxiterminalen.com
+ADMIN_EMAIL=admin@taxiterminalen.com
+
+# Seeding — keep false after first bootstrap
+SEED_DEFAULT_ADMIN=false
+SEED_ADMIN_EMAIL=admin@taxiterminalen.com
+SEED_ADMIN_PASSWORD=
+SEED_DEMO_DATA=false
 ```
+
+> Edit Contabo `/opt/taxiterminalen/stage/.env` on the server (not in git) after deploy.
+
+> One-time staging admin bootstrap (optional): set `SEED_DEFAULT_ADMIN=true` and a strong `SEED_ADMIN_PASSWORD` (≥8 chars), recreate the backend container once, then set `SEED_DEFAULT_ADMIN=false` again. Never leave seed flags enabled.
+
+> Do **not** point apex `taxiterminalen.com` / `www` at Contabo until the client verifies stage.
+
 Set permissions:
 ```bash
 chmod 600 /opt/taxiterminalen/stage/.env
@@ -175,8 +196,11 @@ services:
     env_file: .env
     environment:
       PORT: 3500
+      NODE_ENV: staging
       DB_HOST: postgres
       DB_PORT: 5432
+      SEED_DEFAULT_ADMIN: ${SEED_DEFAULT_ADMIN:-false}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
     volumes:
       - ./uploads:/app/uploads
     depends_on:
@@ -261,7 +285,7 @@ upstream backend_api {
 
 server {
     listen 80;
-    server_name _;
+    server_name stage.taxiterminalen.com www.stage.taxiterminalen.com stage.taxiterminalen.dk www.stage.taxiterminalen.dk 161.97.184.191 _;
 
     # Security Headers
     add_header X-Frame-Options "SAMEORIGIN" always;
@@ -271,6 +295,7 @@ server {
 
     # API Proxy Routing
     location /api/ {
+        client_max_body_size 10M;
         proxy_pass http://backend_api;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
@@ -298,19 +323,24 @@ server {
 ### 4.4 Staging Deployment & Testing Commands
 On the Contabo VPS as `deployadmin`:
 ```bash
-# 1. Clone or pull latest dev branch
+# 1. Clone or pull latest stage branch
 cd /opt/taxiterminalen/stage
-git clone -b dev https://github.com/ali-mughal1122/membership-event-app-api.git backend 2>/dev/null || (cd backend && git pull origin dev)
-git clone -b dev https://github.com/ali-mughal1122/membership-event-app.git frontend 2>/dev/null || (cd frontend && git pull origin dev)
+git clone -b stage https://github.com/ali-mughal1122/membership-event-app-api.git backend 2>/dev/null || (cd backend && git pull origin stage)
+git clone -b stage https://github.com/ali-mughal1122/membership-event-app.git frontend 2>/dev/null || (cd frontend && git pull origin stage)
 
-# 2. Build and launch staging
+# 2. Sync nginx + env, then build
+# - Ensure stage.conf server_name includes stage.taxiterminalen.com
+# - Update /opt/taxiterminalen/stage/.env ALLOWED_ORIGINS + FRONTEND_URL
 docker compose up -d --build
+docker compose exec -T nginx-gateway nginx -s reload || true
 
 # 3. Check status
 docker compose ps
 docker compose logs -f --tail=50
+curl -I http://stage.taxiterminalen.com
+curl -I http://stage.taxiterminalen.com/api/health
 ```
-**Verification**: Open `http://161.97.184.191` in your browser. Verify authentication, API responses, and database persistence.
+**Verification**: Open `http://stage.taxiterminalen.com` in your browser. Verify authentication, API responses, and database persistence. Apex `taxiterminalen.com` stays unused until client sign-off.
 
 ---
 
@@ -349,6 +379,13 @@ SMTP_USER=noreply@taxiterminalen.dk
 SMTP_PASSWORD=REPLACE_WITH_PRODUCTION_SMTP_PASSWORD
 
 FRONTEND_URL=https://taxiterminalen.dk
+ADMIN_EMAIL=admin@taxiterminalen.dk
+
+# NEVER enable seeding in production
+SEED_DEFAULT_ADMIN=false
+SEED_ADMIN_EMAIL=
+SEED_ADMIN_PASSWORD=
+SEED_DEMO_DATA=false
 ```
 Set permissions:
 ```bash
@@ -397,8 +434,11 @@ services:
     env_file: .env
     environment:
       PORT: 3500
+      NODE_ENV: production
       DB_HOST: postgres
       DB_PORT: 5432
+      SEED_DEFAULT_ADMIN: "false"
+      SEED_DEMO_DATA: "false"
     volumes:
       - ./uploads:/app/uploads
     depends_on:
@@ -597,5 +637,6 @@ chmod +x /opt/taxiterminalen/prod/backups/backup.sh
 | **Check Status** | `docker compose ps` | `docker compose ps` |
 | **View Logs** | `docker compose logs -f --tail=100` | `docker compose logs -f --tail=100` |
 | **Restart Backend** | `docker compose restart backend` | `docker compose restart backend` |
+| **Health Check** | `docker exec stage-taxiterminalen-backend wget -qO- http://localhost:3500/api/health` | `docker exec prod-taxiterminalen-backend wget -qO- http://localhost:3500/api/health` |
 | **Stop Environment** | `docker compose down` | `docker compose down` |
 | **Restore Database** | `gunzip -c BACKUP.sql.gz \| docker exec -i stage-taxiterminalen-db psql -U taxiterminalen_stage -d taxiterminalen_stage` | `gunzip -c BACKUP.sql.gz \| docker exec -i prod-taxiterminalen-db psql -U taxiterminalen_prod_user -d taxiterminalen_prod` |

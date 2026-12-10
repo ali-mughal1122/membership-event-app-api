@@ -31,8 +31,12 @@ services:
     env_file: .env
     environment:
       PORT: 3500
+      NODE_ENV: staging
       DB_HOST: postgres
       DB_PORT: 5432
+      # Safety defaults — override in .env only for one-time bootstrap
+      SEED_DEFAULT_ADMIN: ${SEED_DEFAULT_ADMIN:-false}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
     volumes:
       - ./uploads:/app/uploads
     depends_on:

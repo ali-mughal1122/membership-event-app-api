@@ -40,6 +40,6 @@ EXPOSE 3500
 
 # Health check to ensure API is responsive
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3500/api/docs || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://localhost:3500/api/health || exit 1
 
 CMD ["node", "dist/main"]

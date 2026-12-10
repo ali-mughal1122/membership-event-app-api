@@ -139,6 +139,12 @@ export class MembersService {
     };
   }
 
+  /**
+   * Membership activation path (no payment provider yet):
+   * - Public subscribe currently creates an ACTIVE membership immediately.
+   * - Admins can later set PENDING / PAYMENT_FAILED / CANCELLED via members admin APIs.
+   * - When Stripe/MobilePay lands, create should start as PENDING and flip to ACTIVE on webhook success.
+   */
   async create(createMemberDto: CreateMemberDto & { userId: string }) {
     const plan = await this.plansRepository.findOneBy({ id: createMemberDto.planId });
     if (!plan) {
